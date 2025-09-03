@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Audio Recorder</title>
+<style>
+  body {
+    font-family: 'Helvetica Neue', sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    min-height: 100vh;
+    background: #1e1e2f;
+    color: #fff;
+    margin: 0;
+    padding: 20px;
+  }
+
+  h1 {
+    font-weight: 600;
+    margin-bottom: 20px;
+    text-align: center;
+  }
+
+  #instructions {
+    background-color: #2a2a4a;
+    border-radius: 10px;
+    padding: 15px 20px;
+    margin-bottom: 20px;
+    max-width: 500px;
+    text-align: left;
+    line-height: 1.5;
+  }
+
+  #microphone-container {
+    position: relative;
+    margin: 20px 0;
+  }
+
+  #microphone {
+    font-size: 4rem;
+    z-index: 2;
+    position: relative;
+  }
+
+  /* Animated circle behind microphone */
+  #animatedCircle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 80px;
+    height: 80px;
+    background-color: rgba(255, 0, 0, 0.4);
+    border-radius: 50%;
+    transform: translate(-50%, -50%) scale(0);
+    z-index: 1;
+    transition: transform 0.1s linear;
+  }
+
+  #timer {
+    font-size: 1.2rem;
+    margin-bottom: 20px;
+  }
+
+  button {
+    background: #4a4aff;
+    border: none;
+    border-radius: 8px;
+    color: #fff;
+    font-size: 1rem;
+    padding: 10px 20px;
+    margin: 5px;
+    cursor: pointer;
+    transition: background 0.3s;
+  }
+
+  button:hover:not(:disabled) {
+    background: #6666ff;
+  }
+
+  button:disabled {
+    background: #555;
+    cursor: not-allowed;
+  }
+
+  #sendBtn {
+    background-color: #00c853;
+  }
+
+  #sendBtn:hover:not(:disabled) {
+    background-color: #00e676;
+  }
+
+  #sendBtn:disabled {
+    background-color: #555;
+    cursor: not-allowed;
+  }
+
+  #infoBtn {
+    background: #ff9800;
+    border-radius: 50%;
+    font-size: 1.2rem;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    text-align: center;
+  }
+
+  audio {
+    margin-top: 20px;
+    width: 100%;
+    max-width: 400px;
+    border-radius: 8px;
+  }
+
+  #terms {
+    margin: 15px 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.9rem;
+  }
+
+  .container-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  /* Popup styling */
+  #infoPopup {
+    display: none;
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: #2a2a4a;
+    padding: 20px;
+    border-radius: 12px;
+    max-width: 400px;
+    text-align: center;
+    box-shadow: 0 0 20px rgba(0,0,0,0.5);
+    z-index: 1000;
+  }
+
+  #infoPopup button {
+    background: #ff5722;
+    margin-top: 15px;
+  }
+
+  #overlay {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0,0,0,0.7);
+    z-index: 999;
+  }
+
+</style>
+</head>
+<body>
+
+<h1>Audio Recorder</h1>
+
+<div id="instructions">
+  <strong>Instructions:</strong>
+  <ol>
+    <li>Tell us something about <em>INSERT TOPIC</em>.</li>
+    <li>Hold your microphone close to your mouth and hit Record.</li>
+    <li>Send us your audio snippet when done.</li>
+  </ol>
+</div>
+
+<div id="timer">0 / 120 sec</div>
+
+<div id="microphone-container">
+  <div id="animatedCircle"></div>
+  <div id="microphone">🎙️</div>
+</div>
+
+<div class="container-buttons">
+  <button id="recordBtn">Start Recording</button>
+  <button id="downloadBtn" disabled>Download</button>
+  <button id="infoBtn">ℹ️</button>
+</div>
+
+<div style="margin-top: 10px;">
+  <button id="sendBtn" disabled>Send</button>
+</div>
+
+<div id="terms">
+  <input type="checkbox" id="termsCheck">
+  <label for="termsCheck">I agree to the terms and conditions</label>
+</div>
+
+<audio id="audioPlayback" controls></audio>
+
+<!-- Info Popup -->
+<div id="overlay"></div>
+<div id="infoPopup">
+  <h2>About this Recorder</h2>
+  <p>
+    This tool allows you to record up to 2 minutes of audio directly in your browser.  
+    Keep the microphone close to your mouth for best quality.  
+    You can download your recording as a <strong>.webm</strong> file or send it directly.
+  </p>
+  <button id="closePopup">Close</button>
+</div>
+
+<script>
+let mediaRecorder;
+let audioChunks = [];
+let audioBlob;
+let timerInterval;
+let seconds = 0;
+const MAX_SECONDS = 120;
+
+const recordBtn = document.getElementById('recordBtn');
+const downloadBtn = document.getElementById('downloadBtn');
+const sendBtn = document.getElementById('sendBtn');
+const audioPlayback = document.getElementById('audioPlayback');
+const timerDisplay = document.getElementById('timer');
+const termsCheck = document.getElementById('termsCheck');
+const animatedCircle = document.getElementById('animatedCircle');
+const infoBtn = document.getElementById('infoBtn');
+const infoPopup = document.getElementById('infoPopup');
+const overlay = document.getElementById('overlay');
+const closePopup = document.getElementById('closePopup');
+
+let audioContext, analyser, source, dataArray, animationFrame;
+
+function updateTimer() {
+  seconds++;
+  timerDisplay.textContent = `${seconds} / ${MAX_SECONDS} sec`;
+  if (seconds >= MAX_SECONDS) stopRecording();
+}
+
+async function startRecording() {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  mediaRecorder = new MediaRecorder(stream);
+  audioChunks = [];
+
+  // Setup Web Audio API for reactive circle
+  audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  source = audioContext.createMediaStreamSource(stream);
+  analyser = audioContext.createAnalyser();
+  source.connect(analyser);
+  analyser.fftSize = 256;
+  const bufferLength = analyser.frequencyBinCount;
+  dataArray = new Uint8Array(bufferLength);
+
+  function animateCircle() {
+    analyser.getByteTimeDomainData(dataArray);
+    let sum = 0;
+    for (let i = 0; i < dataArray.length; i++) sum += Math.abs(dataArray[i] - 128);
+    const avg = sum / dataArray.length;
+    const scale = 0.5 + avg / 15; // amplified reaction
+    animatedCircle.style.transform = `translate(-50%, -50%) scale(${scale})`;
+    animationFrame = requestAnimationFrame(animateCircle);
+  }
+
+  animateCircle();
+
+  mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+  mediaRecorder.onstop = () => {
+    cancelAnimationFrame(animationFrame);
+    animatedCircle.style.transform = 'translate(-50%, -50%) scale(0)';
+    audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+    const audioUrl = URL.createObjectURL(audioBlob);
+    audioPlayback.src = audioUrl;
+    sendBtn.disabled = !termsCheck.checked;
+    downloadBtn.disabled = false;
+    recordBtn.textContent = "Start Recording";
+    clearInterval(timerInterval);
+  };
+
+  mediaRecorder.start();
+  recordBtn.textContent = "Stop Recording";
+  seconds = 0;
+  timerDisplay.textContent = `0 / ${MAX_SECONDS} sec`;
+  timerInterval = setInterval(updateTimer, 1000);
+}
+
+function stopRecording() {
+  if (mediaRecorder && mediaRecorder.state === "recording") mediaRecorder.stop();
+}
+
+recordBtn.addEventListener('click', () => {
+  if (!mediaRecorder || mediaRecorder.state === "inactive") startRecording();
+  else if (mediaRecorder.state === "recording") stopRecording();
+});
+
+termsCheck.addEventListener('change', () => {
+  sendBtn.disabled = !(audioBlob && termsCheck.checked);
+});
+
+// Download button
+downloadBtn.addEventListener('click', () => {
+  if (!audioBlob) return;
+  const url = URL.createObjectURL(audioBlob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'recording.webm';
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+// Send button triggers download as .webm (stub for server upload)
+sendBtn.addEventListener('click', () => {
+  if (!audioBlob || !termsCheck.checked) return;
+  const url = URL.createObjectURL(audioBlob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'recording.webm';
+  a.click();
+  URL.revokeObjectURL(url);
+  alert("Audio ready to send/download as .webm! (Integrate upload logic here)");
+});
+
+// Animate circle during playback
+audioPlayback.addEventListener('play', () => {
+  const playbackContext = new (window.AudioContext || window.webkitAudioContext)();
+  const sourceNode = playbackContext.createMediaElementSource(audioPlayback);
+  const analyserNode = playbackContext.createAnalyser();
+  sourceNode.connect(analyserNode);
+  analyserNode.connect(playbackContext.destination);
+  analyserNode.fftSize = 256;
+  const bufferLength = analyserNode.frequencyBinCount;
+  const dataArrayPlayback = new Uint8Array(bufferLength);
+
+  function animatePlayback() {
+    analyserNode.getByteTimeDomainData(dataArrayPlayback);
+    let sum = 0;
+    for (let i = 0; i < dataArrayPlayback.length; i++) sum += Math.abs(dataArrayPlayback[i] - 128);
+    const avg = sum / dataArrayPlayback.length;
+    const scale = 0.5 + avg / 15;
+    animatedCircle.style.transform = `translate(-50%, -50%) scale(${scale})`;
+    if (!audioPlayback.paused) animationFrame = requestAnimationFrame(animatePlayback);
+    else animatedCircle.style.transform = 'translate(-50%, -50%) scale(0)';
+  }
+  animatePlayback();
+});
+
+// Info popup
+infoBtn.addEventListener('click', () => {
+  overlay.style.display = 'block';
+  infoPopup.style.display = 'block';
+});
+
+closePopup.addEventListener('click', () => {
+  overlay.style.display = 'none';
+  infoPopup.style.display = 'none';
+});
+
+overlay.addEventListener('click', () => {
+  overlay.style.display = 'none';
+  infoPopup.style.display = 'none';
+});
+</script>
+
+</body>
+</html>
